@@ -125,7 +125,7 @@ class MainActivity : Activity(), KeyPanel.Actions {
 
   private fun refreshSetup() {
     imageStatus.text = "Installed: " + (linux.installedImage() ?: "nothing yet")
-    ideStatus.text = "Installed: " + (linux.installedIde() ?: "nothing yet")
+    ideStatus.text = "Installed: " + (linux.installedPayload() ?: "nothing yet")
     startButton.isEnabled = linux.isReady() && !busy
     foundView.removeAllViews()
     if (busy) return
@@ -134,9 +134,9 @@ class MainActivity : Activity(), KeyPanel.Actions {
       return
     }
     for (found in Archives.find()) {
-      val installed = if (found.isImage) linux.installedImage() else linux.installedIde()
+      val installed = if (found.isImage) linux.installedImage() else linux.installedPayload()
       if (installed == found.file.name) continue
-      val what = if (found.isImage) "Linux image" else "IntelliJ"
+      val what = if (found.isImage) "Linux image" else Payload.name
       foundView.addView(button("Install $what from ${found.file.parentFile?.name}/${found.file.name}") {
         install(found.isImage, Installer.Source.of(found.file))
       })
@@ -169,7 +169,7 @@ class MainActivity : Activity(), KeyPanel.Actions {
     progress.visibility = View.VISIBLE
     thread(name = "install") {
       val error = runCatching {
-        if (isImage) installer.installImage(source, ::onProgress) else installer.installIde(source, ::onProgress)
+        if (isImage) installer.installImage(source, ::onProgress) else installer.installPayload(source, ::onProgress)
       }.exceptionOrNull()
       main.post {
         busy = false
@@ -194,7 +194,7 @@ class MainActivity : Activity(), KeyPanel.Actions {
     setupView.visibility = View.GONE
     ideView.visibility = View.VISIBLE
     connecting.visibility = View.VISIBLE
-    connecting.text = "Starting Linux and IntelliJ…"
+    connecting.text = if (Payload.isHolyCart) "Starting Holy Cart OS… The first boot takes several minutes." else "Starting Linux and IntelliJ…"
     if (!LinuxService.running) {
       val density = resources.displayMetrics.density
       val width = (root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) / density
@@ -219,7 +219,7 @@ class MainActivity : Activity(), KeyPanel.Actions {
         if (!ideShown) return@post
         val elapsed = System.currentTimeMillis() - startedAt
         when {
-          up -> webView.loadUrl(Linux.VIEWER_URL)
+          up -> webView.loadUrl(Payload.viewerUrl)
           elapsed > 180_000 || (!LinuxService.running && elapsed > 5_000) -> {
             connecting.text = "The Linux session did not come up. Open ⋯ › Show log to see why."
           }
@@ -267,10 +267,10 @@ class MainActivity : Activity(), KeyPanel.Actions {
   override fun openMenu() {
     val keyBarVisible = prefs.getBoolean("keybar", true)
     val items = arrayOf(
-      "Linux and IntelliJ: install or update",
+      "Linux and ${Payload.name}: install or update",
       if (keyBarVisible) "Hide the key bar" else "Show the key bar",
       "Show log",
-      "Restart Linux and IntelliJ",
+      "Restart Linux and ${Payload.name}",
       "Stop and close",
     )
     AlertDialog.Builder(this).setItems(items) { _, which ->
@@ -396,7 +396,7 @@ class MainActivity : Activity(), KeyPanel.Actions {
       webChromeClient = WebChromeClient()
       webViewClient = object : WebViewClient() {
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-          if (request.isForMainFrame && ideShown) main.postDelayed({ if (ideShown) view.loadUrl(Linux.VIEWER_URL) }, 2000)
+          if (request.isForMainFrame && ideShown) main.postDelayed({ if (ideShown) view.loadUrl(Payload.viewerUrl) }, 2000)
         }
       }
       addJavascriptInterface(object {
@@ -436,21 +436,15 @@ class MainActivity : Activity(), KeyPanel.Actions {
       setPadding(pad, pad, pad, pad)
     }
     column.addView(text(getString(R.string.app_name), 26f, Color.WHITE))
-    column.addView(text(
-      "Linux and IntelliJ are installed from files you keep anywhere on the phone, SD card or USB drive, " +
-        "so updating the app never downloads them again. Get both from this project's GitHub Releases. " +
-        "Files named apkintellij-linux-*.tar.xz and ideaIC-*-aarch64.tar.gz in Download or an " +
-        "APKintellij folder are found automatically.",
-      14f, Color.parseColor("#BCBEC4"),
-    ))
+    column.addView(text(Payload.setupHelp, 14f, Color.parseColor("#BCBEC4")))
     column.addView(text("1. Linux image", 18f, Color.WHITE))
     imageStatus = text("", 14f, Color.parseColor("#BCBEC4"))
     column.addView(imageStatus)
     column.addView(button("Choose Linux image file…") { pick(true) })
-    column.addView(text("2. IntelliJ IDEA (Linux ARM64 .tar.gz)", 18f, Color.WHITE))
+    column.addView(text("2. ${Payload.payloadTitle}", 18f, Color.WHITE))
     ideStatus = text("", 14f, Color.parseColor("#BCBEC4"))
     column.addView(ideStatus)
-    column.addView(button("Choose IntelliJ file…") { pick(false) })
+    column.addView(button("Choose ${Payload.name} file…") { pick(false) })
     foundView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     column.addView(foundView)
     progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -460,7 +454,7 @@ class MainActivity : Activity(), KeyPanel.Actions {
     column.addView(progress, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     status = text("", 14f, Color.parseColor("#BCBEC4"))
     column.addView(status)
-    startButton = button("Start IntelliJ") { startIde() }
+    startButton = button("Start ${Payload.name}") { startIde() }
     column.addView(startButton)
     column.addView(button("Show log") { showLog() })
     setupView = ScrollView(this).apply { addView(column) }
@@ -513,19 +507,17 @@ class MainActivity : Activity(), KeyPanel.Actions {
 object Archives {
   class Found(val file: File, val isImage: Boolean)
 
-  private val imagePattern = Regex("""apkintellij-linux-.*\.tar(\.xz|\.gz)?""")
-  private val idePattern = Regex("""(idea|ideaIC|ideaIU|apkintellij-ide)[-.].*(aarch64|arm64).*\.tar\.gz""")
 
   fun find(): List<Found> {
     val storage = Environment.getExternalStorageDirectory()
     val dirs = listOf(
-      File(storage, "APKintellij"),
+      File(storage, Payload.folder),
       File(storage, Environment.DIRECTORY_DOWNLOADS),
-      File(storage, "${Environment.DIRECTORY_DOWNLOADS}/APKintellij"),
+      File(storage, "${Environment.DIRECTORY_DOWNLOADS}/${Payload.folder}"),
     )
     val files = dirs.flatMap { it.listFiles()?.toList().orEmpty() }.filter { it.isFile }
-    val images = files.filter { imagePattern.matches(it.name) }.maxByOrNull { it.lastModified() }
-    val ides = files.filter { idePattern.matches(it.name) }.maxByOrNull { it.lastModified() }
+    val images = files.filter { Payload.imagePattern.matches(it.name) }.maxByOrNull { it.lastModified() }
+    val ides = files.filter { Payload.payloadPattern.matches(it.name) }.maxByOrNull { it.lastModified() }
     return listOfNotNull(images?.let { Found(it, true) }, ides?.let { Found(it, false) })
   }
 }

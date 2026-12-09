@@ -1,7 +1,8 @@
 name: Linux image
 
-# Builds apkintellij-linux-<version>.tar.xz: Debian arm64 with the display server and libraries
-# IntelliJ needs. Users copy it anywhere on the phone once; app updates don't need it again.
+# Builds the Linux images: apkintellij-linux-<version>.tar.xz (Debian arm64 with the display server
+# and libraries IntelliJ needs) and holycart-linux-<version>.tar.xz (Debian arm64 with QEMU, for the
+# Holy Cart OS app). Users copy it anywhere on the phone once; app updates don't need it again.
 
 on:
   workflow_dispatch:
@@ -24,6 +25,10 @@ permissions:
 
 jobs:
   image:
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [intellij, holycart]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -36,11 +41,12 @@ jobs:
         id: build
         env:
           IMAGE_VERSION: ${{ github.run_number }}
+          IMAGE_FLAVOR: ${{ matrix.flavor }}
         run: ./scripts/build-rootfs.sh
 
       - uses: actions/upload-artifact@v6.0.0
         with:
-          name: apkintellij-linux-image
+          name: ${{ matrix.flavor }}-linux-image
           path: out/*.tar.xz
           compression-level: 0
           retention-days: 30
@@ -50,6 +56,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "linux-image-${{ github.run_number }}" out/*.tar.xz \
-            --repo "${{ github.repository }}" --title "Linux image ${{ github.run_number }}" \
-            --notes "Copy this file to the phone (Download or an APKintellij folder) and install it from the app's setup screen."
+          gh release create "${{ matrix.flavor }}-linux-image-${{ github.run_number }}" out/*.tar.xz \
+            --repo "${{ github.repository }}" --title "Linux image ${{ github.run_number }} (${{ matrix.flavor }})" \
+            --notes "Copy this file to the phone (Download, or an APKintellij or HolyCart folder) and install it from the app's setup screen."

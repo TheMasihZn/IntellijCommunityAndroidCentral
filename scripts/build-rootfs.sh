@@ -6,16 +6,24 @@
 #
 # Output: out/apkintellij-linux-<version>.tar.xz
 #
+# IMAGE_FLAVOR=holycart builds the image for the Holy Cart OS app instead:
+#   Debian trixie (arm64) + QEMU + noVNC, no desktop. Output: out/holycart-linux-<version>.tar.xz
+# Trixie because its QEMU (10.x) has virtio-pmem for arm64, which Cuttlefish images use.
+#
 # Needs Docker with arm64 emulation (docker/setup-qemu-action on CI, or
 # `docker run --privileged --rm tonistiigi/binfmt --install arm64` locally) and xz.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 OUT=out
+FLAVOR="${IMAGE_FLAVOR:-intellij}"
 NAME=apkintellij-rootfs-$$
 VERSION="${IMAGE_VERSION:-$(date -u +%Y%m%d)}"
 mkdir -p "$OUT"
 
+DEBIAN=debian:bookworm
+PREFIX=apkintellij-linux
+CHECK='test -x /usr/bin/Xvnc && test -d /usr/share/novnc/core'
 PACKAGES=(
   tigervnc-standalone-server openbox novnc websockify python3-numpy
   xterm x11-xserver-utils fontconfig fonts-dejavu-core fonts-jetbrains-mono
@@ -23,8 +31,18 @@ PACKAGES=(
   git openssh-client ca-certificates curl wget unzip procps less nano
 )
 
+if [ "$FLAVOR" = holycart ]; then
+  DEBIAN=debian:trixie
+  PREFIX=holycart-linux
+  CHECK='test -x /usr/bin/qemu-system-aarch64 && test -d /usr/share/novnc/core && qemu-system-aarch64 -device help | grep -q virtio-pmem-pci'
+  PACKAGES=(
+    qemu-system-arm qemu-utils novnc websockify python3-numpy
+    ca-certificates procps less nano
+  )
+fi
+
 docker rm -f "$NAME" >/dev/null 2>&1 || true
-docker create --platform linux/arm64 --name "$NAME" debian:bookworm sleep infinity
+docker create --platform linux/arm64 --name "$NAME" "$DEBIAN" sleep infinity
 docker start "$NAME"
 trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
 
@@ -34,14 +52,14 @@ docker exec -e DEBIAN_FRONTEND=noninteractive "$NAME" bash -euc "
   apt-get clean
   rm -rf /var/lib/apt/lists/* /usr/share/doc/* /usr/share/man/*
   # Maximize IntelliJ windows without a frame, so it looks like a native app.
-  sed -i 's|<applications>|<applications><application class=\"jetbrains-*\" type=\"normal\"><decor>no</decor><maximized>true</maximized></application>|' /etc/xdg/openbox/rc.xml
+  [ ! -f /etc/xdg/openbox/rc.xml ] || sed -i 's|<applications>|<applications><application class=\"jetbrains-*\" type=\"normal\"><decor>no</decor><maximized>true</maximized></application>|' /etc/xdg/openbox/rc.xml
   mkdir -p /opt/apkintellij
   echo '$VERSION' > /etc/apkintellij-image
-  test -x /usr/bin/Xvnc && test -d /usr/share/novnc/core
+  $CHECK
 "
 docker stop -t 1 "$NAME"
 
-FILE="$OUT/apkintellij-linux-$VERSION.tar.xz"
+FILE="$OUT/$PREFIX-$VERSION.tar.xz"
 echo "exporting and compressing the image (this takes a few minutes)"
 docker export "$NAME" | xz -T0 -6 > "$FILE"
 ls -lh "$FILE"

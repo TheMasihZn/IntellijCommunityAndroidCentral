@@ -31,6 +31,13 @@ class Remote(private val webView: WebView) {
 
   fun key(keysym: Int, down: Boolean) = webView.evaluateJavascript("window.apk && apk.key($keysym, $down)", null)
 
+  /**
+   * Presses a key by its physical [code] (a DOM KeyboardEvent.code such as "BrowserBack"). QEMU's VNC
+   * server takes these as scancodes, which reach Android as the matching Linux key (Back, Home, Power).
+   */
+  fun pressCode(keysym: Int, code: String) =
+    webView.evaluateJavascript("window.apk && apk.pressCode($keysym, '$code')", null)
+
   /** Presses [keysym] with [modifiers] held, plus any armed sticky modifiers, which then release. */
   fun press(keysym: Int, vararg modifiers: Int) {
     val held = (sticky + modifiers.toList()).distinct()
@@ -75,6 +82,12 @@ object Keysym {
   const val SHIFT = 0xffe1
   const val CTRL = 0xffe3
   const val ALT = 0xffe9
+  const val SUPER = 0xffeb
+  const val XF86_VOLUME_DOWN = 0x1008ff11
+  const val XF86_VOLUME_UP = 0x1008ff13
+  const val XF86_HOME_PAGE = 0x1008ff18
+  const val XF86_BACK = 0x1008ff26
+  const val XF86_POWER_OFF = 0x1008ff2a
   const val SPACE = 0x20
 
   fun f(n: Int) = F1 + n - 1
@@ -199,6 +212,11 @@ class KeyPanel(context: Context, private val remote: Remote, private val actions
 
     val bar = LinearLayout(context).apply { orientation = HORIZONTAL }
     bar.addView(key("⌨") { actions.toggleKeyboard() })
+    if (Payload.isHolyCart) {
+      bar.addView(key("◁") { remote.pressCode(Keysym.XF86_BACK, "BrowserBack") })
+      bar.addView(key("○") { remote.pressCode(Keysym.XF86_HOME_PAGE, "BrowserHome") })
+      bar.addView(key("▢") { remote.press(Keysym.TAB, Keysym.ALT) })
+    }
     bar.addView(key("Esc") { remote.press(Keysym.ESCAPE) })
     bar.addView(key("Tab") { remote.press(Keysym.TAB) })
     bar.addView(modifier("Ctrl", Keysym.CTRL))
@@ -227,6 +245,26 @@ class KeyPanel(context: Context, private val remote: Remote, private val actions
       useDefaultMargins = false
       visibility = GONE
     }
+    if (Payload.isHolyCart) addPhoneShortcuts() else addIdeShortcuts()
+    addView(shortcuts, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+    remote.onStickyChanged = { refreshModifiers() }
+  }
+
+  /** Android's navigation and hardware keys, for the Holy Cart OS virtual phone. */
+  private fun addPhoneShortcuts() {
+    shortcut("Back") { remote.pressCode(Keysym.XF86_BACK, "BrowserBack") }
+    shortcut("Home") { remote.pressCode(Keysym.XF86_HOME_PAGE, "BrowserHome") }
+    shortcut("Recent apps") { remote.press(Keysym.TAB, Keysym.ALT) }
+    shortcut("Notifications") { remote.press('n'.code, Keysym.SUPER) }
+    shortcut("Volume down") { remote.pressCode(Keysym.XF86_VOLUME_DOWN, "AudioVolumeDown") }
+    shortcut("Volume up") { remote.pressCode(Keysym.XF86_VOLUME_UP, "AudioVolumeUp") }
+    shortcut("Power") { remote.pressCode(Keysym.XF86_POWER_OFF, "Power") }
+    shortcut("Copy") { remote.press('c'.code, Keysym.CTRL) }
+    shortcut("Paste") { remote.press('v'.code, Keysym.CTRL) }
+  }
+
+  private fun addIdeShortcuts() {
     shortcut("Search everywhere") { remote.press(Keysym.SHIFT); remote.press(Keysym.SHIFT) }
     shortcut("Find action") { remote.press('a'.code, Keysym.CTRL, Keysym.SHIFT) }
     shortcut("Complete") { remote.press(Keysym.SPACE, Keysym.CTRL) }
@@ -243,9 +281,6 @@ class KeyPanel(context: Context, private val remote: Remote, private val actions
     shortcut("Paste") { remote.press('v'.code, Keysym.CTRL) }
     shortcut("Save all") { remote.press('s'.code, Keysym.CTRL) }
     shortcut("Terminal") { remote.press(Keysym.f(12), Keysym.ALT) }
-    addView(shortcuts, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-    remote.onStickyChanged = { refreshModifiers() }
   }
 
   fun setExpanded(expanded: Boolean) {

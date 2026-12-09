@@ -19,6 +19,36 @@ android {
         }
     }
 
+    // Two apps from one code base. They install side by side and share nothing on the phone.
+    flavorDimensions += "payload"
+    productFlavors {
+        create("intellij") {
+            dimension = "payload"
+            // Keeps the original application id, so existing installs update in place.
+            resValue("string", "app_name", "IntelliJ for DeX")
+            buildConfigField("String", "PAYLOAD", "\"intellij\"")
+            buildConfigField("String", "PAYLOAD_NAME", "\"IntelliJ\"")
+            buildConfigField("String", "PAYLOAD_DIR", "\"opt/idea\"")
+            buildConfigField("String", "PAYLOAD_CHECK", "\"bin/idea.sh\"")
+            buildConfigField("String", "IMAGE_CHECK", "\"usr/bin/Xvnc\"")
+            buildConfigField("String", "IMAGE_PATTERN", "\"apkintellij-linux-.*\\\\.tar(\\\\.xz|\\\\.gz)?\"")
+            buildConfigField("String", "PAYLOAD_PATTERN", "\"(idea|ideaIC|ideaIU|apkintellij-ide)[-.].*(aarch64|arm64).*\\\\.tar\\\\.gz\"")
+        }
+        create("holycart") {
+            dimension = "payload"
+            // The Holy Cart OS (Android) in a QEMU virtual machine. See Payload.kt.
+            applicationId = "dev.apkintellij.holycart"
+            resValue("string", "app_name", "Holy Cart OS")
+            buildConfigField("String", "PAYLOAD", "\"holycart\"")
+            buildConfigField("String", "PAYLOAD_NAME", "\"Holy Cart OS\"")
+            buildConfigField("String", "PAYLOAD_DIR", "\"opt/holycart\"")
+            buildConfigField("String", "PAYLOAD_CHECK", "\"qemu.args\"")
+            buildConfigField("String", "IMAGE_CHECK", "\"usr/bin/qemu-system-aarch64\"")
+            buildConfigField("String", "IMAGE_PATTERN", "\"holycart-linux-.*\\\\.tar(\\\\.xz|\\\\.gz)?\"")
+            buildConfigField("String", "PAYLOAD_PATTERN", "\"holycart-vm-.*\\\\.tar(\\\\.xz|\\\\.gz)?\"")
+        }
+    }
+
     // One fixed key, committed in the repo root. Before this, every CI run signed with a
     // freshly generated key, so each new APK refused to install over the previous one.
     signingConfigs {

@@ -62,9 +62,46 @@ Android only lets system apps start real virtual machines and Samsung does not o
 app uses proot (from Termux's Android builds), which runs Linux programs at native speed on
 Android's own kernel.
 
+## Holy Cart OS app
+
+The same code also builds a second app, **Holy Cart OS** (`HolyCartOS-*.apk`, Gradle flavor
+`holycart`, package `dev.apkintellij.holycart`). It boots the Holy Cart OS, an Android build, in a
+QEMU virtual machine and shows its screen in the same viewer. Both apps install side by side.
+
+| Part | File | Where it comes from |
+|---|---|---|
+| App | `HolyCartOS-<version>.apk` | *Android APK* workflow / Releases |
+| Linux image | `holycart-linux-<n>.tar.xz` (Debian trixie + QEMU + noVNC) | *Linux image* workflow / Releases |
+| Virtual machine | `holycart-vm-<date>.tar` (a few GB) | `aosp/scripts/70-package-vm.sh` in [TheMasihZn/os](https://github.com/TheMasihZn/os), run after a Cuttlefish arm64 build |
+
+Put the files in **Download/** or a **HolyCart/** folder, install the Linux image, then the virtual
+machine, then tap **Start Holy Cart OS**.
+
+```
+MainActivity ── WebView ──► http://127.0.0.1:6080/viewer.html?fixed=1 (scaled to the window)
+LinuxService ── proot ──► Debian arm64 rootfs
+                           ├─ websockify (127.0.0.1 only) ──► QEMU VNC 127.0.0.1:5901
+                           └─ qemu-system-aarch64 (software CPU) ── Holy Cart OS
+```
+
+* **Speed.** Samsung phones give apps no hardware virtualization, so QEMU emulates the CPU in
+  software. The first boot takes several minutes and the screen is slower than a real phone. It is
+  for trying Holy Cart, not for daily use.
+* **Resources.** The VM gets half the phone's cores (2 to 4) and a third of its RAM (2 to 6 GB).
+  Use a phone with 8 GB of RAM or more and set the battery settings below.
+* **Keys.** The key bar adds Back (◁), Home (○) and Recent apps (▢). In flex mode the bottom half
+  has Back, Home, Recent apps, Notifications, Volume, Power, Copy and Paste.
+* **Data.** Apps and settings you change in Holy Cart are kept on the VM disks between starts.
+  Installing a new VM file resets them.
+* The start script is `app/src/main/assets/overlay/opt/apkintellij/start-holycart.sh`.
+
+Build: `./gradlew assembleHolycartRelease` for the APK, `IMAGE_FLAVOR=holycart ./scripts/build-rootfs.sh`
+for the Linux image.
+
 ## Building
 
-* APK: `./scripts/fetch-proot.sh && ./gradlew assembleRelease` (JDK 17, Android SDK 35).
+* APKs: `./scripts/fetch-proot.sh && ./gradlew assembleRelease` (JDK 17, Android SDK 35) builds both apps;
+  `assembleIntellijRelease` builds only the IntelliJ app.
 * Linux image: `./scripts/build-rootfs.sh` (Docker with arm64 emulation) → `out/`.
 
 Both run in GitHub Actions; on `main` each publishes a GitHub Release. IntelliJ itself is built from

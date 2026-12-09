@@ -1,6 +1,7 @@
 name: Android APK
 
-# Builds the small app APK (no Linux or IntelliJ inside). The Linux image comes from the
+# Builds the two small app APKs (no Linux, IntelliJ or Holy Cart OS inside): the IntelliJ app and
+# the Holy Cart OS app, which boots the Holy Cart OS in QEMU (Gradle flavors intellij and holycart). The Linux image comes from the
 # "Linux image" workflow and IntelliJ is built from source in TheMasihZn/APKintellij and released
 # here as ide-*; the app installs both from files on the phone.
 
@@ -59,9 +60,12 @@ jobs:
           version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
           mkdir -p out
           file="out/APKintellij-$version-${{ github.run_number }}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$file"
+          cp app/build/outputs/apk/intellij/release/app-intellij-release.apk "$file"
+          holy="out/HolyCartOS-$version-${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/holycart/release/app-holycart-release.apk "$holy"
           ls -lh out
           echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "holy=$holy" >> "$GITHUB_OUTPUT"
           echo "tag=apk-v$version-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v6.0.0
@@ -75,13 +79,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.apk.outputs.tag }}" "${{ steps.apk.outputs.file }}" \
+          gh release create "${{ steps.apk.outputs.tag }}" "${{ steps.apk.outputs.file }}" "${{ steps.apk.outputs.holy }}" \
             --repo "${{ github.repository }}" --title "App ${{ steps.apk.outputs.tag }}" \
-            --notes "Install this APK. It keeps your installed Linux image, IntelliJ and projects."
+            --notes "APKintellij-*.apk runs IntelliJ; HolyCartOS-*.apk runs the Holy Cart OS. Updating keeps what you installed in them."
           # Stable link that always points at the newest APK.
           cp "${{ steps.apk.outputs.file }}" out/APKintellij.apk
+          cp "${{ steps.apk.outputs.holy }}" out/HolyCartOS.apk
           git tag -f latest && git push -f origin latest
           gh release view latest --repo "${{ github.repository }}" >/dev/null 2>&1 || \
             gh release create latest --repo "${{ github.repository }}" --title "Latest app" \
               --notes "Always the newest APK: https://github.com/${{ github.repository }}/releases/download/latest/APKintellij.apk"
-          gh release upload latest out/APKintellij.apk --clobber --repo "${{ github.repository }}"
+          gh release upload latest out/APKintellij.apk out/HolyCartOS.apk --clobber --repo "${{ github.repository }}"
