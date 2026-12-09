@@ -51,14 +51,14 @@ class Installer(private val context: Context, private val linux: Linux) {
     extract(source, staging, stripComponents = 0, progress)
     // Check with lstat: inside the image /usr/bin/Xvnc is an absolute symlink
     // (/usr/bin/Xvnc -> /etc/alternatives/Xvnc -> /usr/bin/Xtigervnc), which only resolves inside proot.
-    if (!File(staging, "usr/bin").isDirectory || !exists(File(staging, "usr/bin/Xvnc"))) {
+    if (!File(staging, "usr/bin").isDirectory || !exists(File(staging, Payload.imageCheck))) {
       deleteRecursively(staging)
-      throw IOException("${source.name} is not an APKintellij Linux image (no /usr/bin/Xvnc inside).")
+      throw IOException("${source.name} is not a Linux image for this app (no /${Payload.imageCheck} inside).")
     }
     progress(1f, "Keeping your files…")
     val old = linux.rootfs
     if (old.isDirectory) {
-      for (keep in listOf("root", "home", "opt/idea")) {
+      for (keep in listOf("root", "home", Payload.dir)) {
         val from = File(old, keep)
         if (!from.exists()) continue
         val to = File(staging, keep)
@@ -73,20 +73,23 @@ class Installer(private val context: Context, private val linux: Linux) {
     linux.markImage(source.name)
   }
 
-  /** Installs or replaces IntelliJ in /opt/idea from a JetBrains Linux ARM64 .tar.gz. */
-  fun installIde(source: Source, progress: (Float, String) -> Unit) {
+  /**
+   * Installs or replaces the payload: IntelliJ in /opt/idea from a JetBrains Linux ARM64 .tar.gz,
+   * or the Holy Cart VM in /opt/holycart from a holycart-vm-*.tar bundle.
+   */
+  fun installPayload(source: Source, progress: (Float, String) -> Unit) {
     if (linux.installedImage() == null) throw IOException("Install the Linux image first.")
-    val staging = File(linux.rootfs, "opt/idea.new")
+    val staging = File(linux.rootfs, "${Payload.dir}.new")
     deleteRecursively(staging)
     staging.mkdirs()
     extract(source, staging, stripComponents = 1, progress)
-    if (!File(staging, "bin/idea.sh").isFile) {
+    if (!File(staging, Payload.check).isFile) {
       deleteRecursively(staging)
-      throw IOException("${source.name} is not an IntelliJ Linux archive (no bin/idea.sh inside).")
+      throw IOException("${source.name} is not a ${Payload.name} archive (no ${Payload.check} inside).")
     }
-    deleteRecursively(linux.ideDir)
-    if (!staging.renameTo(linux.ideDir)) throw IOException("Could not move IntelliJ into place.")
-    linux.markIde(source.name)
+    deleteRecursively(linux.payloadDir)
+    if (!staging.renameTo(linux.payloadDir)) throw IOException("Could not move ${Payload.name} into place.")
+    linux.markPayload(source.name)
   }
 
   /** Version 0.1 of the app shipped both parts inside the APK; adopt such an install. */
@@ -94,7 +97,7 @@ class Installer(private val context: Context, private val linux: Linux) {
     val legacy = File(linux.rootfs, ".apkintellij-rootfs")
     if (!legacy.isFile) return
     if (linux.installedImage() == null && File(linux.rootfs, "usr/bin").isDirectory) linux.markImage("bundled with app 0.1")
-    if (linux.installedIde() == null && File(linux.ideDir, "bin/idea.sh").isFile) linux.markIde("bundled with app 0.1")
+    if (linux.installedPayload() == null && File(linux.payloadDir, Payload.check).isFile) linux.markPayload("bundled with app 0.1")
     legacy.delete()
   }
 
@@ -189,7 +192,7 @@ class Installer(private val context: Context, private val linux: Linux) {
     // Docker leaves these as bind-mount placeholders; give Linux working network config.
     replaceFile(File(root, "etc/resolv.conf"), "nameserver 8.8.8.8\nnameserver 1.1.1.1\n")
     replaceFile(File(root, "etc/hosts"), "127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n")
-    replaceFile(File(root, "etc/hostname"), "apkintellij\n")
+    replaceFile(File(root, "etc/hostname"), if (Payload.isHolyCart) "holycart\n" else "apkintellij\n")
   }
 
   private fun replaceFile(file: File, content: String) {

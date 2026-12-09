@@ -44,7 +44,7 @@ class LinuxService : Service() {
   private fun startLinux(width: Int, height: Int, dpi: Int) {
     val linux = Linux(this)
     linux.syncOverlay()
-    val builder = ProcessBuilder(linux.command(width, height, dpi))
+    val builder = ProcessBuilder(linux.command(width, height, dpi, vmCpus(), vmMemoryMb()))
       .directory(filesDir)
       .redirectErrorStream(true)
     builder.environment().putAll(linux.environment())
@@ -72,6 +72,16 @@ class LinuxService : Service() {
     }
   }
 
+  /** Cores for the Holy Cart VM: half the phone's, 2 to 4. QEMU needs the rest for itself. */
+  private fun vmCpus() = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+
+  /** RAM for the Holy Cart VM: a third of the phone's, 2 to 6 GB. */
+  private fun vmMemoryMb(): Int {
+    val info = android.app.ActivityManager.MemoryInfo()
+    getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(info)
+    return (info.totalMem / 3 / (1 shl 20)).toInt().coerceIn(2048, 6144)
+  }
+
   private fun stopLinux() {
     process?.let { p ->
       p.destroy()
@@ -94,7 +104,7 @@ class LinuxService : Service() {
   private fun startForegroundCompat() {
     val nm = getSystemService(NotificationManager::class.java)
     nm.createNotificationChannel(
-      NotificationChannel(CHANNEL, "IntelliJ session", NotificationManager.IMPORTANCE_LOW)
+      NotificationChannel(CHANNEL, "${Payload.name} session", NotificationManager.IMPORTANCE_LOW)
     )
     val open = PendingIntent.getActivity(
       this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
@@ -104,7 +114,7 @@ class LinuxService : Service() {
     )
     val notification = Notification.Builder(this, CHANNEL)
       .setSmallIcon(R.drawable.ic_launcher)
-      .setContentTitle("IntelliJ is running")
+      .setContentTitle("${Payload.name} is running")
       .setContentText("Linux session is active")
       .setContentIntent(open)
       .setOngoing(true)

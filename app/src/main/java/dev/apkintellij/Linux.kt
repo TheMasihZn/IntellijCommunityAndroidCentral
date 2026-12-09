@@ -14,7 +14,7 @@ import java.io.File
  */
 class Linux(private val context: Context) {
   val rootfs = File(context.filesDir, "rootfs")
-  val ideDir = File(rootfs, "opt/idea")
+  val payloadDir = File(rootfs, Payload.dir)
   val fakeProc = File(context.filesDir, "fake-proc")
   val prootTmp = File(context.filesDir, "proot-tmp")
   val log = File(context.filesDir, "linux.log")
@@ -26,18 +26,18 @@ class Linux(private val context: Context) {
   fun installedImage(): String? =
     imageMarker.takeIf { it.isFile && File(rootfs, "usr/bin").isDirectory }?.readText()?.trim()
 
-  /** File name of the installed IntelliJ archive, or null. */
-  fun installedIde(): String? =
-    ideMarker.takeIf { it.isFile && File(ideDir, "bin/idea.sh").isFile }?.readText()?.trim()
+  /** File name of the installed payload archive (IntelliJ or the Holy Cart VM), or null. */
+  fun installedPayload(): String? =
+    ideMarker.takeIf { it.isFile && File(payloadDir, Payload.check).isFile }?.readText()?.trim()
 
   fun markImage(name: String?) = mark(imageMarker, name)
-  fun markIde(name: String?) = mark(ideMarker, name)
+  fun markPayload(name: String?) = mark(ideMarker, name)
 
   private fun mark(file: File, name: String?) {
     if (name == null) file.delete() else file.writeText(name)
   }
 
-  fun isReady(): Boolean = installedImage() != null && installedIde() != null
+  fun isReady(): Boolean = installedImage() != null && installedPayload() != null
 
   /**
    * Copies the app-owned files (start script, VM options, viewer page, menus) into the rootfs.
@@ -45,7 +45,9 @@ class Linux(private val context: Context) {
    */
   fun syncOverlay() {
     copyAssetDir("overlay", rootfs)
-    Os.chmod(File(rootfs, "opt/apkintellij/start.sh").path, 0x1ed) // 0755
+    for (script in listOf("start.sh", "start-holycart.sh")) {
+      File(rootfs, "opt/apkintellij/$script").takeIf { it.isFile }?.let { Os.chmod(it.path, 0x1ed) } // 0755
+    }
   }
 
   private fun copyAssetDir(assetPath: String, target: File) {
@@ -65,7 +67,7 @@ class Linux(private val context: Context) {
    * The command that boots the rootfs and runs /opt/apkintellij/start.sh, which starts the
    * VNC server, the window manager, the viewer bridge on [VIEWER_PORT] and IntelliJ.
    */
-  fun command(width: Int, height: Int, dpi: Int): List<String> {
+  fun command(width: Int, height: Int, dpi: Int, cpus: Int, memoryMb: Int): List<String> {
     val cmd = mutableListOf(
       File(nativeLibDir, "libproot.so").path,
       "--kill-on-exit",
@@ -99,7 +101,10 @@ class Linux(private val context: Context) {
       "VNC_GEOMETRY=${width}x$height",
       "VNC_DPI=$dpi",
       "VIEWER_PORT=$VIEWER_PORT",
-      "/bin/bash", "/opt/apkintellij/start.sh",
+      "VM_CPUS=$cpus",
+      "VM_MEMORY_MB=$memoryMb",
+      "VM_DIR=/${Payload.dir}",
+      "/bin/bash", Payload.startScript,
     )
     return cmd
   }
@@ -112,7 +117,6 @@ class Linux(private val context: Context) {
 
   companion object {
     const val VIEWER_PORT = 6080
-    const val VIEWER_URL = "http://127.0.0.1:$VIEWER_PORT/viewer.html"
 
     /** Stand-ins for /proc files Android denies to apps (same idea as proot-distro). */
     val FAKE_PROC_FILES = mapOf(
